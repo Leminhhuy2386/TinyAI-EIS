@@ -1,0 +1,64 @@
+# Hardware & Chip Constraint Profiles for TinyAI (Idea 3)
+# Verified against datasheets / app notes (as of 12/2026, see research_notes/de_tai_3_chip_bms_tinyml.md)
+
+chips:
+  ti_bq79826z_q1:
+    role: "automotive_bms_afe_primary"
+    status: "ACTIVE (Rev. A 09/2026)"
+    freq_min_hz: 0.01
+    freq_max_hz: 3500.0
+    excitation_mode: "pack_or_module_smart_eis"
+    accuracy_spec: "1% @ 1A excitation, 200 uOhm (TIDA-010978: 1% @ 5A, 100 uOhm, 0.04 Hz - 2 kHz)"
+    noise_floor_uohm_nominal: 10.0  # To be empirically calibrated on shunt/dummy cell in WP2
+
+  nxp_bma7418:
+    role: "automotive_bms_afe_constrained"
+    status: "Active"
+    freq_min_hz: 0.1
+    freq_max_hz: 1000.0
+    excitation_mode: "single_frequency_dft"
+    accuracy_spec: "not_published"
+    noise_floor_uohm_nominal: 20.0  # Placeholder for sensitivity sweep
+
+  st_l9965x_an6310:
+    role: "automotive_bms_afe_stm32_ecosystem"
+    status: "Active (AN6310 Rev 1 09/2025)"
+    freq_min_hz: 5.0
+    freq_max_hz: 520.0
+    excitation_mode: "external_stm32g474_ac_10A"
+    accuracy_spec: "~24 uOhm Bode mag, 0.6 deg phase on 32 Ah prismatic (AN6310)"
+    noise_floor_uohm_nominal: 24.0
+
+  adi_ad5941_cn0510:
+    role: "low_cost_bench_afe"
+    status: "Active (EVAL-AD5941BATZ)"
+    freq_min_hz: 1.0
+    freq_max_hz: 2000.0
+    excitation_mode: "single_cell_potentiostatic_small_signal"
+    accuracy_spec: "noisy below 200 Hz on <10 mOhm cells (EZ forum); suitable for 18650/21700 (10-50 mOhm)"
+    noise_floor_uohm_nominal: 150.0  # 150 uOhm high-freq floor (src/tinyai/chip_noise.py); worse below 200 Hz
+
+  dukosi_dcir_eis:
+    role: "wireless_cell_monitor_reference"
+    status: "Eval kit 11/2026"
+    freq_min_hz: 0.1
+    freq_max_hz: 3500.0
+    excitation_mode: "targeted_frequency_selection"
+
+mcus:
+  stm32l4r5zi:
+    arch: "ARM Cortex-M4F (120 MHz)"
+    ram_kb: 640
+    flash_kb: 2048
+    role: "primary_bms_class_target"
+    comparable_to: "Twente TTE 2025 (STM32L476RG), Infineon TC264D (240 kB RAM), NXP MPC5746R (320 kB RAM)"
+    strict_budget_ram_kb: 64
+    strict_budget_flash_kb: 128
+
+  stm32h7s3:
+    arch: "ARM Cortex-M7 (600 MHz)"
+    role: "high_perf_mcu_comparison"
+
+  stm32n657x0_q:
+    arch: "ARM Cortex-M55 + Neural-ART NPU"
+    role: "npu_accelerated_comparison"

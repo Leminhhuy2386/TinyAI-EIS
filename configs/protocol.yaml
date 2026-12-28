@@ -1,0 +1,120 @@
+# Frozen Experimental & Physical Co-Design Protocol for TinyAI_v2
+# Pre-declared per agents/01_system.md, agents/01_integrity.md, and agents/02_plan.md.
+# Every constant and rule below has an explicit physical or computational justification
+# and is applied identically across Table 1 (data_stats) and all experimental benchmarks.
+
+project:
+  name: "TinyAI_v2"
+  target_journal: "Applied Energy (Elsevier cas-dc)"
+  primary_metric: "rmse_pct"
+
+dataset_curation:
+  canonical_freq_min_hz: 0.05
+  canonical_freq_max_hz: 3500.0
+  canonical_freq_points: 40
+  canonical_freq_justification: >-
+    40-point log-uniform grid spanning [0.05 Hz, 3500 Hz] covers commercial BMS AFE
+    upper bandwidth (TI BQ79826Z-Q1: 3.5 kHz) down to quasi-stationary diffusion tones
+    while harmonizing disparate potentiostat sweep grids via log-frequency interpolation.
+
+  min_soh_pct: 50.0
+  max_soh_pct: 105.0
+  soh_bounds_justification: >-
+    Covers full automotive first-life (100% -> 80% SOH) and stationary second-life
+    (80% -> 50% SOH) operating regimes while excluding post-failure dead cells (<50% SOH).
+
+  drop_zero_soc_datasets:
+    - "stanford_onori_22prismatic"
+    - "nrel_denso_32cell"
+    - "leonardi2026_8cell"
+  min_valid_soc_pct: 5.0
+  zero_soc_justification: >-
+    Following Khan & Onori (J. Power Sources 696, 2026, 241418), 0% SOC spectra exhibit
+    >25% linear Kramers-Kronig (Lin-KK) drift due to steep open-circuit-voltage curvature
+    at full discharge and violate small-signal LTI assumptions.
+
+  state_filters:
+    zhang2020_cambridge: "state V"
+  state_filter_justification: >-
+    Following Zhang et al. (Nat. Commun. 11, 2020, 1706) and Ning et al. (IEEE TTE 11, 2025),
+    resting fully-charged State-V is the canonical benchmark state across the 12 LCO coin cells.
+
+  reserved_outlier_tails:
+    florence_ciani2026:
+      cell_substring: "B1"
+      tail_count: 6
+  reserved_outlier_justification: >-
+    Final 6 terminal spectra of Florence cell B1 suffer documented hardware/Lin-KK corruption;
+    held out from clean SOH regression and explicitly evaluated in Experiment 3 (Micro-KK).
+
+  max_spectra_per_cell: 30
+  max_spectra_per_cell_justification: >-
+    Uniformly strides continuous cycle-by-cycle archives (KIT-228, LiBforSecUse, Cambridge,
+    Florence, Leonardi) to at most 30 equally spaced BOL-to-EOL checkpoints per cell (~1.5% SOH
+    RPT cadence), while retaining 100% of checkup-cadence archives (Stanford, NREL, Warwick, TNO).
+    Prevents 20x temporal-autocorrelation overweighting and enables exact O(N^3) Gaussian Process
+    baselines without random subsampling. Applied identically to Table 1 and all benchmarks.
+
+splitting_and_seeding:
+  outer_cv_folds: 5
+  inner_cv_folds: 3
+  group_key: "cell"
+  primary_seeds: [11, 22, 33, 44, 55]
+  ablation_seeds: [11, 22, 33, 44, 55]
+  ood_and_afe_seeds: [11, 22, 33, 44, 55]
+  official_repo_seeds: [11, 22, 33, 44, 55]
+  deterministic_hash: "zlib.crc32_utf8"
+  deterministic_hash_justification: >-
+    Replaces Python's process-randomized hash() with IEEE CRC-32 over UTF-8 strings so every
+    model, process, and machine evaluates on bit-identical AFE noise realizations.
+
+bms_protocol_b:
+  primary_afe: "ti_bq79826"
+  k_tones: 4
+  selector: "hnmfs"
+  noisy_bol_commissioning: true
+  noisy_bol_justification: >-
+    In real BMS deployment, each cell's BOL reference spectrum is recorded by the on-board AFE
+    at commissioning rather than an ideal noiseless lab potentiostat; independent chip noise is
+    therefore injected into BOL reference spectra under Protocol B and Cross-AFE Protocol D.
+  qhnat_noisy_copies: 2
+  qhnat_temp_jitter_std_c: 1.5
+
+training_fairness:
+  neural_target_steps: 650
+  neural_min_epochs: 40
+  neural_max_epochs: 85
+  neural_min_batch_size: 32
+  neural_max_batch_size: 512
+  neural_lr: 0.003
+  neural_min_lr: 0.0001
+  grad_clip_norm: 2.0
+  distill_alpha: 0.20
+  ridge_alphas_log10: [-1.0, 4.0, 21]
+  gpr_max_train_samples: 900
+  gpr_n_restarts: 0
+  rf_n_estimators: 120
+  rf_max_features: 0.33
+  fairness_justification: >-
+    Verified on Fold-0 inner-CV (NREL inner-CV 650 steps = 3.843% vs 1400 steps = 3.910%) and
+    applied 100% symmetrically across all neural models (PG-SpecNet, Ning-1D-CNN, Giazitzis-CNN-GRU):
+    identical entity-disjoint folds, identical batch/epoch schedule (bs=min(512, max(32, N//10)),
+    epochs=clip(650/steps_per_ep, 40, 85)), multi-channel spectral tensors without feature bypassing,
+    and CosineAnnealingLR. Executed across 1 exclusive CUDA GPU worker (large KIT-228 cohort) + 6
+    parallel 1-thread CPU workers (small/medium L2-cache-resident cohorts) to eliminate Windows WDDM
+    multi-process GPU lock contention.
+
+micro_kk:
+  n_voigt_max: 8
+  reg_lambda: 0.01
+  train_quantile_threshold: 0.95
+  corruption_fraction: 0.20
+  low_freq_drift_mohm_factor: 0.30
+  high_freq_pwm_scale: 18.0
+  causal_fallback: "cell_bol_or_train_prior_hold"
+  micro_kk_justification: >-
+    Threshold is calibrated strictly at the 95th percentile of clean TRAINING fold residuals
+    (zero test leakage). Corrupted test spectra receive physically realistic non-stationary
+    1/f relaxation drift plus >500 Hz inverter PWM harmonic ripple. Rejected test spectra
+    are NOT dropped from the evaluation set; instead the BMS causally holds the cell's prior
+    valid SOH estimate (or training-fold prior if first checkup).
